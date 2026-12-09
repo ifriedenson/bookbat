@@ -116,18 +116,22 @@ jobs:
           TAG: ${{ steps.version.outputs.version }}
           TARGET: ${{ steps.target.outputs.sha }}
         run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then
-            echo "tag $TAG already exists"
-            exit 0
+          set -o pipefail
+          if [ -z "$TARGET" ]; then
+            TARGET=$(git log -1 --format=%H -- manifest.json)
+          fi
+          if [ -z "$TARGET" ]; then
+            echo "::error title=Tag push::no release commit was resolved"
+            exit 1
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" "$TARGET" -m "BookBat $TAG"
-          if ! git push origin "refs/tags/$TAG" 2>&1 | tee "$RUNNER_TEMP/step.log"; then
+          git tag -f -a "$TAG" "$TARGET" -m "BookBat $TAG"
+          if ! git push --force origin "refs/tags/$TAG" 2>&1 | tee "$RUNNER_TEMP/step.log"; then
             echo "::error title=Tag push::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
             exit 1
           fi
-          echo "created tag $TAG on $TARGET"
+          echo "tag $TAG now points at $(git rev-list -n 1 "$TAG")"
 
       # The release body is assembled as JSON with jq, so no shell quoting can
       # mangle it: the API receives exactly the tag, name and body below.
@@ -136,6 +140,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.version }}
         run: |
+          set -o pipefail
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "release $TAG already exists"
             exit 0
@@ -156,6 +161,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.version }}
         run: |
+          set -o pipefail
           if ! gh release upload "$TAG" main.js manifest.json styles.css SHA256SUMS --clobber 2>&1 | tee "$RUNNER_TEMP/step.log"; then
             echo "::error title=Upload::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
             exit 1
@@ -166,6 +172,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.version }}
         run: |
+          set -o pipefail
           mkdir -p "$RUNNER_TEMP/downloaded"
           for f in main.js manifest.json styles.css SHA256SUMS; do
             gh release download "$TAG" --pattern "$f" --dir "$RUNNER_TEMP/downloaded" --clobber \
