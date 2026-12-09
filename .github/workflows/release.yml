@@ -10,15 +10,14 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 concurrency:
   group: release-${{ github.repository }}-${{ github.ref }}
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -88,8 +87,8 @@ jobs:
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             -d '{}' \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases" | grep -iE 'HTTP/|x-accepted-github-permissions|x-ratelimit-remaining')
-          echo "::error title=POST releases headers::$(printf '%s' "$HDRS" | tr '\n' ' ')"
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases")
+          echo "::error title=POST releases headers::$(printf '%s' "$HDRS" | tr '\n' ' ' | cut -c1-900)"
 
       - name: Create or repair the release
         env:
