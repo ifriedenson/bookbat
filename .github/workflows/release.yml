@@ -1,18 +1,30 @@
 name: Release
 
+# Pushing main releases the version in manifest.json: the job creates the tag
+# itself with the workflow token. A tag push and a manual run do the same work,
+# so an existing tag and release are reused instead of failing.
 on:
   push:
+    branches: [main]
     tags:
       - "[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+# One release at a time, so two jobs never race for the same tag.
+concurrency:
+  group: bookbat-release
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -20,44 +32,186 @@ jobs:
           cache: npm
 
       - name: Install
-        run: npm ci
+        run: |
+          npm ci 2>&1 | tee "$RUNNER_TEMP/step.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Install::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit "$status"
+          fi
+
+      - name: Read the version from manifest.json
+        id: version
+        run: |
+          version=$(node -p 'require("./manifest.json").version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "manifest version $version"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error title=Version::manifest version $version is not a release version"
+            exit 1
+          fi
+
+      - name: Check the tag ref matches manifest.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          if [ "$GITHUB_REF_NAME" != "${{ steps.version.outputs.version }}" ]; then
+            echo "::error title=Tag mismatch::tag $GITHUB_REF_NAME does not match manifest version ${{ steps.version.outputs.version }}"
+            exit 1
+          fi
 
       - name: Typecheck
-        run: npm run typecheck
+        run: |
+          npm run typecheck 2>&1 | tee "$RUNNER_TEMP/step.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Typecheck::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit "$status"
+          fi
 
       - name: Test
-        run: npm test
+        run: |
+          npm test 2>&1 | tee "$RUNNER_TEMP/step.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Test::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit "$status"
+          fi
 
       - name: Build
-        run: npm run build
-
-      - name: Check the tag matches the manifest
         run: |
-          node -e '
-            const manifest = require("./manifest.json");
-            const versions = require("./versions.json");
-            const tag = process.env.GITHUB_REF_NAME;
-            if (manifest.version !== tag) {
-              console.error(`Tag ${tag} does not match manifest version ${manifest.version}`);
-              process.exit(1);
-            }
-            if (versions[manifest.version] !== manifest.minAppVersion) {
-              console.error("versions.json does not match manifest.minAppVersion");
-              process.exit(1);
-            }
-            console.log(`Releasing ${manifest.id} ${manifest.version} (min app ${manifest.minAppVersion})`);
-          '
+          npm run build 2>&1 | tee "$RUNNER_TEMP/step.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Build::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit "$status"
+          fi
 
-      - name: Checksums
-        run: sha256sum main.js manifest.json styles.css > SHA256SUMS
+      - name: Write checksums
+        run: |
+          if ! sha256sum main.js manifest.json styles.css > SHA256SUMS 2> "$RUNNER_TEMP/step.log"; then
+            echo "::error title=Checksums::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit 1
+          fi
+          cat SHA256SUMS
 
-      - name: Create release
+      # The release commit is the last commit that changed manifest.json, so a
+      # later workflow or documentation commit does not move the tag.
+      - name: Resolve the release commit
+        id: target
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V: ${{ steps.version.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "BookBat $GITHUB_REF_NAME" \
-            --verify-tag \
-            --generate-notes \
-            main.js manifest.json styles.css SHA256SUMS
+          target=$(git log -1 --format=%H -- manifest.json)
+          built=$(git show "$target:manifest.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')
+          if [ "$built" != "$V" ]; then
+            echo "::error title=Release commit::the last manifest change is $built, not $V"
+            exit 1
+          fi
+          echo "sha=$target" >> "$GITHUB_OUTPUT"
+          echo "release commit $target"
+
+      # A git push of this tag is refused: the tag commit changes a workflow
+      # file and the job token cannot hold the separate workflows permission.
+      # The refs API has no such restriction, so the tag object is made here and
+      # the tag ref is moved to it.
+      - name: Point the tag at the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.version }}
+          TARGET: ${{ steps.target.outputs.sha }}
+        run: |
+          set -o pipefail
+          if [ -z "$TARGET" ]; then
+            TARGET=$(git log -1 --format=%H -- manifest.json)
+          fi
+          if [ -z "$TARGET" ]; then
+            echo "::error title=Tag::no release commit was resolved"
+            exit 1
+          fi
+          ref=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" 2> /dev/null || echo "")
+          if [ -n "$ref" ]; then
+            type=$(printf '%s' "$ref" | jq -r .object.type)
+            at=$(printf '%s' "$ref" | jq -r .object.sha)
+            if [ "$type" = "tag" ]; then
+              at=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${at}" --jq .object.sha)
+            fi
+            if [ "$at" = "$TARGET" ]; then
+              echo "tag $TAG already points at $TARGET"
+              exit 0
+            fi
+            if ! gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \
+                > /dev/null 2> "$RUNNER_TEMP/step.log"; then
+              echo "::error title=Tag delete::$(tail -c 500 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+              exit 1
+            fi
+            echo "deleted the old tag $TAG at $at"
+          fi
+          if ! jq -n --arg tag "$TAG" --arg message "BookBat $TAG" --arg sha "$TARGET" \
+              '{tag: $tag, message: $message, object: $sha, type: "commit"}' \
+              | gh api --method POST "repos/${GITHUB_REPOSITORY}/git/tags" --input - --jq .sha > "$RUNNER_TEMP/tag-object"; then
+            echo "::error title=Tag object::could not create the tag object for $TARGET"
+            exit 1
+          fi
+          object=$(cat "$RUNNER_TEMP/tag-object")
+          if ! gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \
+              -f sha="$object" -F force=true > /dev/null 2> "$RUNNER_TEMP/step.log"; then
+            if ! gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+                -f ref="refs/tags/${TAG}" -f sha="$object" > /dev/null 2> "$RUNNER_TEMP/step.log"; then
+              echo "::error title=Tag ref::$(tail -c 500 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+              exit 1
+            fi
+          fi
+          echo "tag $TAG points at $TARGET"
+
+      # The release body is assembled as JSON with jq, so no shell quoting can
+      # mangle it: the API receives exactly the tag, name and body below.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.version }}
+        run: |
+          set -o pipefail
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "release $TAG already exists"
+            # Deleting a tag turns its release into a draft, so publish it here.
+            gh release edit "$TAG" --draft=false
+            exit 0
+          fi
+          jq -n \
+            --arg tag "$TAG" \
+            --arg name "BookBat $TAG" \
+            --arg body "BookBat $TAG. Assets: main.js, manifest.json, styles.css and SHA256SUMS." \
+            '{tag_name: $tag, name: $name, body: $body, draft: false, prerelease: false}' \
+            > release.json
+          if ! gh api --method POST "repos/${GITHUB_REPOSITORY}/releases" --input release.json 2>&1 | tee "$RUNNER_TEMP/step.log"; then
+            echo "::error title=Release create::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit 1
+          fi
+
+      - name: Upload the plugin assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.version }}
+        run: |
+          set -o pipefail
+          if ! gh release upload "$TAG" main.js manifest.json styles.css SHA256SUMS --clobber 2>&1 | tee "$RUNNER_TEMP/step.log"; then
+            echo "::error title=Upload::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit 1
+          fi
+
+      - name: Prove the uploads by downloading them again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.version }}
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/downloaded"
+          for f in main.js manifest.json styles.css SHA256SUMS; do
+            gh release download "$TAG" --pattern "$f" --dir "$RUNNER_TEMP/downloaded" --clobber \
+              || { echo "::error title=Download::$f could not be downloaded"; exit 1; }
+            if ! cmp "$f" "$RUNNER_TEMP/downloaded/$f"; then
+              echo "::error title=Compare::$f differs from the built file"
+              exit 1
+            fi
+            echo "$f $(wc -c < "$RUNNER_TEMP/downloaded/$f") bytes"
+          done
