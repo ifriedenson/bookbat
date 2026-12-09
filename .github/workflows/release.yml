@@ -99,16 +99,25 @@ jobs:
             styles.css
 
       # The release commit is the last commit that changed manifest.json, so a
-      # later workflow or documentation commit does not move the tag.
+      # later documentation commit does not move the tag. The refs API refuses
+      # a tag ref whose commit changes a workflow file relative to the default
+      # branch unless the token has the separate workflows permission, which a
+      # job token cannot have. So a later workflow commit makes the pushed
+      # commit the release commit: its tree is the one on the branch.
       - name: Resolve the release commit
         id: target
         env:
           V: ${{ steps.version.outputs.version }}
         run: |
+          head=$(git rev-parse HEAD)
           target=$(git log -1 --format=%H -- manifest.json)
+          if [ "$(git rev-parse "$target^{tree}")" != "$(git rev-parse "$head^{tree}")" ]; then
+            echo "the last manifest change $target has a different tree; using $head"
+            target=$head
+          fi
           built=$(git show "$target:manifest.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')
           if [ "$built" != "$V" ]; then
-            echo "::error title=Release commit::the last manifest change is $built, not $V"
+            echo "::error title=Release commit::the manifest at $target is $built, not $V"
             exit 1
           fi
           echo "sha=$target" >> "$GITHUB_OUTPUT"
