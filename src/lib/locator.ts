@@ -194,7 +194,7 @@ function wrapRange(root: Node, span: HighlightSpan, doc: Document): void {
       existing.dataset.hl = span.id;
       continue;
     }
-    const mark = doc.createElement("mark");
+    const mark = doc.createEl("mark");
     mark.className = `bb-hl bb-hl--${span.colour}`;
     mark.dataset.hl = span.id;
     parent.insertBefore(mark, slot.node);
@@ -203,8 +203,8 @@ function wrapRange(root: Node, span: HighlightSpan, doc: Document): void {
 }
 
 /** Remove all highlight wrappers, restoring plain text. */
-export function clearHighlights(root: Node): void {
-  const marks = Array.from((root as ParentNode).querySelectorAll("mark.bb-hl")) as HTMLElement[];
+export function clearHighlights(root: HTMLElement): void {
+  const marks = Array.from(root.querySelectorAll<HTMLElement>("mark.bb-hl"));
   for (const mark of marks) {
     const parent = mark.parentNode;
     if (parent === null) continue;

@@ -342,7 +342,7 @@ export default class BookBatPlugin extends Plugin {
   }
 
   async importEpub(): Promise<void> {
-    const input = document.createElement("input");
+    const input = document.createEl("input");
     input.type = "file";
     input.accept = ".epub,application/epub+zip";
     input.addEventListener("change", () => {

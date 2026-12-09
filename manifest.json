@@ -1,9 +1,9 @@
 {
   "id": "bookbat",
   "name": "BookBat",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minAppVersion": "1.5.0",
-  "description": "Read EPUBs inside Obsidian and turn highlights into linked Markdown notes.",
+  "description": "An EPUB reader that turns your highlights into linked Markdown notes.",
   "author": "Isaac",
   "isDesktopOnly": false
 }

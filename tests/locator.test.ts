@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Window } from "happy-dom";
+import { makeWindow } from "./dom.ts";
 import {
   applyHighlights,
   clearHighlights,
@@ -14,7 +14,7 @@ import {
 } from "../src/lib/locator.ts";
 
 function makeRoot(markup: string): { root: HTMLElement; document: Document } {
-  const window = new Window();
+  const window = makeWindow();
   const document = window.document;
   const root = document.createElement("div") as unknown as HTMLElement;
   root.innerHTML = markup;

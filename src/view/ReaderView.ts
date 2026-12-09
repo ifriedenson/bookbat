@@ -10,7 +10,6 @@ import {
   applyHighlights,
   normalizeQuote,
   offsetOfPoint,
-  parseLocator,
   resolveTextRange,
   type ParsedLocator,
 } from "../lib/locator.ts";
@@ -86,7 +85,7 @@ export class ReaderView extends ItemView {
   }
 
   async onClose(): Promise<void> {
-    this.saveProgress();
+    await this.saveProgress();
   }
 
   private buildShell(): void {
@@ -118,26 +117,26 @@ export class ReaderView extends ItemView {
     this.statusEl = stage.createDiv("bb-status");
 
     const shadow = viewport.attachShadow({ mode: "open" });
-    const style = shadow.ownerDocument.createElement("style");
+    const style = shadow.ownerDocument.createEl("style");
     shadow.appendChild(style);
-    const contentRoot = shadow.ownerDocument.createElement("div");
+    const contentRoot = shadow.ownerDocument.createEl("div");
     contentRoot.className = "bb-root";
     contentRoot.setAttribute("data-layout", this.plugin.settings.layout);
     contentRoot.setAttribute("data-theme", this.plugin.settings.theme);
     shadow.appendChild(contentRoot);
 
-    const scroll = shadow.ownerDocument.createElement("div");
+    const scroll = shadow.ownerDocument.createEl("div");
     scroll.className = "bb-scroll";
     contentRoot.appendChild(scroll);
-    const columns = shadow.ownerDocument.createElement("div");
+    const columns = shadow.ownerDocument.createEl("div");
     columns.className = "bb-columns";
     scroll.appendChild(columns);
 
-    const palette = shadow.ownerDocument.createElement("div");
+    const palette = shadow.ownerDocument.createEl("div");
     palette.className = "bb-palette";
     contentRoot.appendChild(palette);
     HIGHLIGHT_COLOURS.forEach((colour) => {
-      const swatch = shadow.ownerDocument.createElement("button");
+      const swatch = shadow.ownerDocument.createEl("button");
       swatch.className = `bb-swatch bb-swatch--${colour}`;
       swatch.setAttribute("type", "button");
       swatch.setAttribute("aria-label", `Highlight in ${colour}`);
@@ -239,11 +238,11 @@ export class ReaderView extends ItemView {
     if (!this.parts) return;
     const doc = this.parts.columns.ownerDocument;
     this.parts.columns.replaceChildren();
-    const wrapper = doc.createElement("div");
+    const wrapper = doc.createEl("div");
     wrapper.className = "bb-message";
-    const heading = doc.createElement("h2");
+    const heading = doc.createEl("h2");
     heading.textContent = title;
-    const text = doc.createElement("p");
+    const text = doc.createEl("p");
     text.textContent = body;
     wrapper.appendChild(heading);
     wrapper.appendChild(text);
@@ -311,7 +310,7 @@ export class ReaderView extends ItemView {
       if (view && typeof view.requestAnimationFrame === "function") {
         view.requestAnimationFrame(() => view.requestAnimationFrame(() => resolve()));
       } else {
-        setTimeout(resolve, 0);
+        window.setTimeout(resolve, 0);
       }
     });
   }
@@ -541,7 +540,7 @@ mark.bb-hl--active { outline: 2px solid var(--bb-accent); outline-offset: 1px; }
   private onContentClick(event: MouseEvent): void {
     const target = event.target as HTMLElement | null;
     if (target === null) return;
-    const link = target.closest("[data-href]") as HTMLElement | null;
+    const link = target.closest("[data-href]");
     if (link === null) return;
     event.preventDefault();
     const href = link.getAttribute("data-href");
@@ -568,7 +567,7 @@ mark.bb-hl--active { outline: 2px solid var(--bb-accent); outline-offset: 1px; }
 
   private jumpToAnchor(anchor: string | null): void {
     if (!anchor || !this.chapterRoot) return;
-    const target = this.chapterRoot.querySelector(`[id="${CSS.escape(anchor)}"]`) as HTMLElement | null;
+    const target = this.chapterRoot.querySelector<HTMLElement>(`[id="${CSS.escape(anchor)}"]`);
     if (target === null) return;
     const hostRect = this.parts?.root.getBoundingClientRect();
     const rect = target.getBoundingClientRect();
@@ -604,7 +603,7 @@ mark.bb-hl--active { outline: 2px solid var(--bb-accent); outline-offset: 1px; }
 
   private flashHighlight(id: string): void {
     if (!this.chapterRoot) return;
-    const mark = this.chapterRoot.querySelector(`mark[data-hl="${id}"]`) as HTMLElement | null;
+    const mark = this.chapterRoot.querySelector<HTMLElement>(`mark[data-hl="${id}"]`);
     if (mark === null) return;
     mark.classList.add("bb-hl--active");
     const hostRect = this.parts?.root.getBoundingClientRect();
@@ -860,7 +859,7 @@ mark.bb-hl--active { outline: 2px solid var(--bb-accent); outline-offset: 1px; }
   private async deleteHighlight(id: string): Promise<void> {
     await this.plugin.deleteHighlight(this.bookPath, id);
     if (this.chapterRoot) {
-      const mark = this.chapterRoot.querySelector(`mark[data-hl="${id}"]`) as HTMLElement | null;
+      const mark = this.chapterRoot.querySelector<HTMLElement>(`mark[data-hl="${id}"]`);
       if (mark && mark.parentNode) {
         const parent = mark.parentNode;
         while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);

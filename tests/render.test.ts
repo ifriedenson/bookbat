@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Window } from "happy-dom";
+import { makeWindow } from "./dom.ts";
 import { parseXml } from "../src/lib/xml.ts";
 import { renderChapter } from "../src/lib/render.ts";
 import { bytesToDataUrl, rewriteCssUrls, scopeCss } from "../src/lib/css.ts";
@@ -25,7 +25,7 @@ const XHTML = `<?xml version="1.0" encoding="utf-8"?>
 </html>`;
 
 function render(): ReturnType<typeof renderChapter> {
-  const window = new Window();
+  const window = makeWindow();
   return renderChapter(parseXml(XHTML), "OEBPS/chapter1.xhtml", {
     document: window.document as unknown as Document,
     resolveResource: (href) => (href.includes("found") ? "data:image/png;base64,AAAA" : null),

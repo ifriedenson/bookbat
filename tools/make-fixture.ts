@@ -1,11 +1,17 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { buildEpub } from "../tests/fixtures.ts";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const output = resolve(here, "..", "tests", "fixtures", "bookbat-sample.epub");
-mkdirSync(dirname(output), { recursive: true });
-const bytes = buildEpub();
-writeFileSync(output, bytes);
-console.log(`wrote ${output} (${bytes.length} bytes)`);
+/** Build tool: run with `npm run fixture`. Writes the sample EPUB used by the tests. */
+export async function writeFixture(): Promise<string> {
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { dirname, resolve } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const here = dirname(fileURLToPath(import.meta.url));
+  const output = resolve(here, "..", "tests", "fixtures", "bookbat-sample.epub");
+  mkdirSync(dirname(output), { recursive: true });
+  writeFileSync(output, buildEpub());
+  return output;
+}
+
+if (process.argv[1]?.endsWith("make-fixture.ts")) {
+  await writeFixture();
+}

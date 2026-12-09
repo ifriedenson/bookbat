@@ -1,6 +1,14 @@
-import { App, PluginSettingTab, Setting } from "obsidian";
+import { App, PluginSettingTab, Setting, type SettingDefinitionItem } from "obsidian";
 import type BookBatPlugin from "./main.ts";
 import type { BookBatSettings } from "./types.ts";
+
+function clampNumber(value: unknown, min: number, max: number): number {
+  const number = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(number)) return min;
+  return Math.min(max, Math.max(min, number));
+}
+
+const THEMES: BookBatSettings["theme"][] = ["vault", "light", "sepia", "dark"];
 
 export class BookBatSettingTab extends PluginSettingTab {
   plugin: BookBatPlugin;
@@ -10,10 +18,135 @@ export class BookBatSettingTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
+  /**
+   * Obsidian 1.13.0 and later renders and searches these definitions. Older
+   * versions ignore them and call `display()` below.
+   */
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return [
+      {
+        type: "group",
+        heading: "BookBat",
+        items: [
+          {
+            name: "Font size",
+            desc: "Body text size in pixels.",
+            control: { type: "slider", key: "fontSize", min: 12, max: 32, step: 1 },
+          },
+          {
+            name: "Line height",
+            desc: "Multiple of the font size.",
+            control: { type: "slider", key: "lineHeight", min: 1.2, max: 2.4, step: 0.05 },
+          },
+          {
+            name: "Reading width",
+            desc: "Maximum measure of the text, in characters.",
+            control: { type: "slider", key: "measure", min: 40, max: 110, step: 2 },
+          },
+          {
+            name: "Columns",
+            desc: "One or two columns in paged layout.",
+            control: {
+              type: "dropdown",
+              key: "columns",
+              options: { "1": "One column", "2": "Two columns" },
+            },
+          },
+          {
+            name: "Layout",
+            desc: "Turn pages sideways, or scroll the chapter.",
+            control: {
+              type: "dropdown",
+              key: "layout",
+              options: { paged: "Paged", scroll: "Scroll" },
+            },
+          },
+          {
+            name: "Theme",
+            desc: "Colours for the reading pane.",
+            control: {
+              type: "dropdown",
+              key: "theme",
+              options: { vault: "Match the vault", light: "Light", sepia: "Sepia", dark: "Dark" },
+            },
+          },
+          {
+            name: "Notes folder",
+            desc: "Where exported highlight notes are written.",
+            control: { type: "text", key: "notesFolder", placeholder: "Books" },
+          },
+          {
+            name: "Import folder",
+            desc: "Where imported EPUB files are copied inside the vault.",
+            control: { type: "text", key: "importFolder", placeholder: "Books" },
+          },
+        ],
+      },
+    ];
+  }
+
+  getControlValue(key: string): unknown {
+    switch (key) {
+      case "fontSize":
+        return this.plugin.settings.fontSize;
+      case "lineHeight":
+        return this.plugin.settings.lineHeight;
+      case "measure":
+        return this.plugin.settings.measure;
+      case "columns":
+        return String(this.plugin.settings.columns);
+      case "layout":
+        return this.plugin.settings.layout;
+      case "theme":
+        return this.plugin.settings.theme;
+      case "notesFolder":
+        return this.plugin.settings.notesFolder;
+      case "importFolder":
+        return this.plugin.settings.importFolder;
+      default:
+        return undefined;
+    }
+  }
+
+  async setControlValue(key: string, value: unknown): Promise<void> {
+    const settings = this.plugin.settings;
+    switch (key) {
+      case "fontSize":
+        settings.fontSize = clampNumber(value, 12, 32);
+        break;
+      case "lineHeight":
+        settings.lineHeight = clampNumber(value, 1.2, 2.4);
+        break;
+      case "measure":
+        settings.measure = clampNumber(value, 40, 110);
+        break;
+      case "columns":
+        settings.columns = value === "2" ? 2 : 1;
+        break;
+      case "layout":
+        settings.layout = value === "scroll" ? "scroll" : "paged";
+        break;
+      case "theme":
+        settings.theme = THEMES.find((candidate) => candidate === value) ?? "vault";
+        break;
+      case "notesFolder":
+        settings.notesFolder = String(value).trim() || "Books";
+        break;
+      case "importFolder":
+        settings.importFolder = String(value).trim() || "Books";
+        break;
+      default:
+        return;
+    }
+    await this.plugin.saveSettings();
+    this.plugin.refreshReaders();
+  }
+
+  /** Fallback for Obsidian versions older than 1.13.0. */
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
-    containerEl.createEl("h2", { text: "BookBat" });
+    new Setting(containerEl).setName("BookBat").setHeading();
 
     new Setting(containerEl)
       .setName("Font size")
@@ -101,9 +234,7 @@ export class BookBatSettingTab extends PluginSettingTab {
           .addOption("dark", "Dark")
           .setValue(this.plugin.settings.theme)
           .onChange(async (value) => {
-            const allowed: BookBatSettings["theme"][] = ["vault", "light", "sepia", "dark"];
-            const theme = allowed.find((candidate) => candidate === value) ?? "vault";
-            this.plugin.settings.theme = theme;
+            this.plugin.settings.theme = THEMES.find((candidate) => candidate === value) ?? "vault";
             await this.plugin.saveSettings();
             this.plugin.refreshReaders();
           }),
