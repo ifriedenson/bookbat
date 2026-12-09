@@ -82,26 +82,35 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           V: ${{ steps.version.outputs.version }}
         run: |
+          set -u
           # The release commit is the last commit that changed manifest.json, so
           # a later workflow or documentation commit does not move the tag.
           TARGET=$(git log -1 --format=%H -- manifest.json)
           BUILT=$(git show "$TARGET:manifest.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')
           if [ "$BUILT" != "$V" ]; then
-            echo "The last manifest change is $BUILT, not $V"
+            echo "::error title=Manifest mismatch::The last manifest change is $BUILT, not $V"
             exit 1
           fi
           echo "Release commit: $TARGET"
-          if gh release view "$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$V" main.js manifest.json styles.css SHA256SUMS \
-              --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$V" --repo "$GITHUB_REPOSITORY" --draft=false
-          else
-            gh release create "$V" \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "BookBat $V" \
-              --target "$TARGET" \
-              --generate-notes \
-              main.js manifest.json styles.css SHA256SUMS
+          LOG=$(mktemp)
+          {
+            if gh release view "$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              gh release upload "$V" main.js manifest.json styles.css SHA256SUMS \
+                --repo "$GITHUB_REPOSITORY" --clobber &&
+              gh release edit "$V" --repo "$GITHUB_REPOSITORY" --draft=false
+            else
+              gh release create "$V" \
+                --repo "$GITHUB_REPOSITORY" \
+                --title "BookBat $V" \
+                --target "$TARGET" \
+                --generate-notes \
+                main.js manifest.json styles.css SHA256SUMS
+            fi
+          } 2>&1 | tee "$LOG"
+          STATUS=${PIPESTATUS[0]}
+          if [ "$STATUS" -ne 0 ]; then
+            echo "::error title=Release command failed::$(tail -c 700 "$LOG" | tr '\n' ' ')"
+            exit "$STATUS"
           fi
 
       - name: Verify the release
