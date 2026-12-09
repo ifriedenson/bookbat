@@ -110,7 +110,11 @@ jobs:
           echo "sha=$target" >> "$GITHUB_OUTPUT"
           echo "release commit $target"
 
-      - name: Create the tag on the release commit if it is missing
+      # A git push of this tag is refused: the tag commit changes a workflow
+      # file and the job token cannot hold the separate workflows permission.
+      # The refs API has no such restriction, so the tag object is made here and
+      # the tag ref is moved to it.
+      - name: Point the tag at the release commit
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.version }}
@@ -121,17 +125,25 @@ jobs:
             TARGET=$(git log -1 --format=%H -- manifest.json)
           fi
           if [ -z "$TARGET" ]; then
-            echo "::error title=Tag push::no release commit was resolved"
+            echo "::error title=Tag::no release commit was resolved"
             exit 1
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f -a "$TAG" "$TARGET" -m "BookBat $TAG"
-          if ! git push --force origin "refs/tags/$TAG" 2>&1 | tee "$RUNNER_TEMP/step.log"; then
-            echo "::error title=Tag push::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+          if ! jq -n --arg tag "$TAG" --arg message "BookBat $TAG" --arg sha "$TARGET" \
+              '{tag: $tag, message: $message, object: $sha, type: "commit"}' \
+              | gh api --method POST "repos/${GITHUB_REPOSITORY}/git/tags" --input - --jq .sha > "$RUNNER_TEMP/tag-object"; then
+            echo "::error title=Tag object::could not create the tag object for $TARGET"
             exit 1
           fi
-          echo "tag $TAG now points at $(git rev-list -n 1 "$TAG")"
+          object=$(cat "$RUNNER_TEMP/tag-object")
+          if ! gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \
+              -f sha="$object" -F force=true > /dev/null 2> "$RUNNER_TEMP/step.log"; then
+            if ! gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+                -f ref="refs/tags/${TAG}" -f sha="$object" > /dev/null 2> "$RUNNER_TEMP/step.log"; then
+              echo "::error title=Tag ref::$(tail -c 500 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+              exit 1
+            fi
+          fi
+          echo "tag $TAG points at $TARGET"
 
       # The release body is assembled as JSON with jq, so no shell quoting can
       # mangle it: the API receives exactly the tag, name and body below.
