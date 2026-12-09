@@ -117,7 +117,7 @@ jobs:
       # A git push of this tag is refused: the tag commit changes a workflow
       # file and the job token cannot hold the separate workflows permission.
       # The refs API has no such restriction, so the tag object is made here and
-      # the tag ref is moved to it.
+      # the tag ref is moved to it, or created when it is missing.
       - name: Point the tag at the release commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -132,23 +132,24 @@ jobs:
             echo "::error title=Tag::no release commit was resolved"
             exit 1
           fi
-          ref=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" 2> /dev/null || echo "")
-          if [ -n "$ref" ]; then
-            type=$(printf '%s' "$ref" | jq -r .object.type)
-            at=$(printf '%s' "$ref" | jq -r .object.sha)
+          if ! printf '%s' "$TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error title=Tag::the tag name '$TAG' is empty or malformed"
+            exit 1
+          fi
+          # Read the current tag, if any. A missing tag makes gh fail; treat
+          # that as an empty result instead of an error.
+          ref=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" 2> /dev/null) || ref=""
+          at=""
+          if [ -n "$ref" ] && printf '%s' "$ref" | jq -e '.ref' > /dev/null 2>&1; then
+            type=$(printf '%s' "$ref" | jq -r '.object.type')
+            at=$(printf '%s' "$ref" | jq -r '.object.sha')
             if [ "$type" = "tag" ]; then
-              at=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${at}" --jq .object.sha)
+              at=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${at}" --jq .object.sha 2> /dev/null) || at=""
             fi
-            if [ "$at" = "$TARGET" ]; then
-              echo "tag $TAG already points at $TARGET"
-              exit 0
-            fi
-            if ! gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \
-                > /dev/null 2> "$RUNNER_TEMP/step.log"; then
-              echo "::error title=Tag delete::$(tail -c 500 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
-              exit 1
-            fi
-            echo "deleted the old tag $TAG at $at"
+          fi
+          if [ -n "$at" ] && [ "$at" = "$TARGET" ]; then
+            echo "tag $TAG already points at $TARGET"
+            exit 0
           fi
           if ! jq -n --arg tag "$TAG" --arg message "BookBat $TAG" --arg sha "$TARGET" \
               '{tag: $tag, message: $message, object: $sha, type: "commit"}' \
@@ -157,6 +158,8 @@ jobs:
             exit 1
           fi
           object=$(cat "$RUNNER_TEMP/tag-object")
+          # Move the ref when the tag exists, otherwise create it. Moving a tag
+          # keeps its release attached, so the release never turns into a draft.
           if ! gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \
               -f sha="$object" -F force=true > /dev/null 2> "$RUNNER_TEMP/step.log"; then
             if ! gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
