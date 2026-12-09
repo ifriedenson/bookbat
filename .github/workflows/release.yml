@@ -31,7 +31,14 @@ jobs:
           node-version: "24"
           cache: npm
 
-      - run: npm ci
+      - name: Install
+        run: |
+          npm ci 2>&1 | tee "$RUNNER_TEMP/step.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Install::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit "$status"
+          fi
 
       - name: Read the version from manifest.json
         id: version
@@ -40,7 +47,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "manifest version $version"
           if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "version $version is not a release version"
+            echo "::error title=Version::manifest version $version is not a release version"
             exit 1
           fi
 
@@ -48,21 +55,44 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           if [ "$GITHUB_REF_NAME" != "${{ steps.version.outputs.version }}" ]; then
-            echo "tag $GITHUB_REF_NAME does not match manifest version ${{ steps.version.outputs.version }}"
+            echo "::error title=Tag mismatch::tag $GITHUB_REF_NAME does not match manifest version ${{ steps.version.outputs.version }}"
             exit 1
           fi
 
       - name: Typecheck
-        run: npm run typecheck
+        run: |
+          npm run typecheck 2>&1 | tee "$RUNNER_TEMP/step.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Typecheck::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit "$status"
+          fi
 
       - name: Test
-        run: npm test
+        run: |
+          npm test 2>&1 | tee "$RUNNER_TEMP/step.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Test::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit "$status"
+          fi
 
       - name: Build
-        run: npm run build
+        run: |
+          npm run build 2>&1 | tee "$RUNNER_TEMP/step.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Build::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit "$status"
+          fi
 
       - name: Write checksums
-        run: sha256sum main.js manifest.json styles.css > SHA256SUMS && cat SHA256SUMS
+        run: |
+          if ! sha256sum main.js manifest.json styles.css > SHA256SUMS 2> "$RUNNER_TEMP/step.log"; then
+            echo "::error title=Checksums::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit 1
+          fi
+          cat SHA256SUMS
 
       # The release commit is the last commit that changed manifest.json, so a
       # later workflow or documentation commit does not move the tag.
@@ -74,7 +104,7 @@ jobs:
           target=$(git log -1 --format=%H -- manifest.json)
           built=$(git show "$target:manifest.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')
           if [ "$built" != "$V" ]; then
-            echo "the last manifest change is $built, not $V"
+            echo "::error title=Release commit::the last manifest change is $built, not $V"
             exit 1
           fi
           echo "sha=$target" >> "$GITHUB_OUTPUT"
@@ -88,13 +118,16 @@ jobs:
         run: |
           if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then
             echo "tag $TAG already exists"
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "$TAG" "$TARGET" -m "BookBat $TAG"
-            git push origin "refs/tags/$TAG"
-            echo "created tag $TAG on $TARGET"
+            exit 0
           fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "$TARGET" -m "BookBat $TAG"
+          if ! git push origin "refs/tags/$TAG" 2>&1 | tee "$RUNNER_TEMP/step.log"; then
+            echo "::error title=Tag push::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit 1
+          fi
+          echo "created tag $TAG on $TARGET"
 
       # The release body is assembled as JSON with jq, so no shell quoting can
       # mangle it: the API receives exactly the tag, name and body below.
@@ -105,21 +138,28 @@ jobs:
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "release $TAG already exists"
-          else
-            jq -n \
-              --arg tag "$TAG" \
-              --arg name "BookBat $TAG" \
-              --arg body "BookBat $TAG. Assets: main.js, manifest.json, styles.css and SHA256SUMS." \
-              '{tag_name: $tag, name: $name, body: $body, draft: false, prerelease: false}' \
-              > release.json
-            gh api --method POST "repos/${GITHUB_REPOSITORY}/releases" --input release.json
+            exit 0
+          fi
+          jq -n \
+            --arg tag "$TAG" \
+            --arg name "BookBat $TAG" \
+            --arg body "BookBat $TAG. Assets: main.js, manifest.json, styles.css and SHA256SUMS." \
+            '{tag_name: $tag, name: $name, body: $body, draft: false, prerelease: false}' \
+            > release.json
+          if ! gh api --method POST "repos/${GITHUB_REPOSITORY}/releases" --input release.json 2>&1 | tee "$RUNNER_TEMP/step.log"; then
+            echo "::error title=Release create::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit 1
           fi
 
       - name: Upload the plugin assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.version }}
-        run: gh release upload "$TAG" main.js manifest.json styles.css SHA256SUMS --clobber
+        run: |
+          if ! gh release upload "$TAG" main.js manifest.json styles.css SHA256SUMS --clobber 2>&1 | tee "$RUNNER_TEMP/step.log"; then
+            echo "::error title=Upload::$(tail -c 700 "$RUNNER_TEMP/step.log" | tr '\n' ' ')"
+            exit 1
+          fi
 
       - name: Prove the uploads by downloading them again
         env:
@@ -128,7 +168,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/downloaded"
           for f in main.js manifest.json styles.css SHA256SUMS; do
-            gh release download "$TAG" --pattern "$f" --dir "$RUNNER_TEMP/downloaded" --clobber
-            cmp "$f" "$RUNNER_TEMP/downloaded/$f"
+            gh release download "$TAG" --pattern "$f" --dir "$RUNNER_TEMP/downloaded" --clobber \
+              || { echo "::error title=Download::$f could not be downloaded"; exit 1; }
+            if ! cmp "$f" "$RUNNER_TEMP/downloaded/$f"; then
+              echo "::error title=Compare::$f differs from the built file"
+              exit 1
+            fi
             echo "$f $(wc -c < "$RUNNER_TEMP/downloaded/$f") bytes"
           done
