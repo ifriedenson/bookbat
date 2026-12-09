@@ -1,18 +1,28 @@
 name: Release
 
+# Publishes the version in manifest.json from a push to main, the same way the
+# other projects release. A tag push still works. `gh release create` creates
+# the tag on the release commit, so a chat only needs to push a branch.
 on:
   push:
     tags:
       - "[0-9]+.[0-9]+.[0-9]+"
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.repository }}-${{ github.ref }}
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -31,14 +41,30 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Check the tag matches the manifest
+      - name: Resolve the release version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            V="$GITHUB_REF_NAME"
+          else
+            V=$(node -p 'require("./manifest.json").version')
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if ! printf '%s' "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Version '$V' is not a release version"
+            exit 1
+          fi
+
+      - name: Check the version matches the manifest
+        env:
+          V: ${{ steps.version.outputs.version }}
         run: |
           node -e '
             const manifest = require("./manifest.json");
             const versions = require("./versions.json");
-            const tag = process.env.GITHUB_REF_NAME;
+            const tag = process.env.V;
             if (manifest.version !== tag) {
-              console.error(`Tag ${tag} does not match manifest version ${manifest.version}`);
+              console.error(`Version ${tag} does not match manifest version ${manifest.version}`);
               process.exit(1);
             }
             if (versions[manifest.version] !== manifest.minAppVersion) {
@@ -51,13 +77,54 @@ jobs:
       - name: Checksums
         run: sha256sum main.js manifest.json styles.css > SHA256SUMS
 
-      - name: Create release
+      - name: Create or repair the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V: ${{ steps.version.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "BookBat $GITHUB_REF_NAME" \
-            --verify-tag \
-            --generate-notes \
-            main.js manifest.json styles.css SHA256SUMS
+          # The release commit is the last commit that changed manifest.json, so
+          # a later workflow or documentation commit does not move the tag.
+          TARGET=$(git log -1 --format=%H -- manifest.json)
+          BUILT=$(git show "$TARGET:manifest.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')
+          if [ "$BUILT" != "$V" ]; then
+            echo "The last manifest change is $BUILT, not $V"
+            exit 1
+          fi
+          echo "Release commit: $TARGET"
+          if gh release view "$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$V" main.js manifest.json styles.css SHA256SUMS \
+              --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$V" --repo "$GITHUB_REPOSITORY" --draft=false
+          else
+            gh release create "$V" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "BookBat $V" \
+              --target "$TARGET" \
+              --generate-notes \
+              main.js manifest.json styles.css SHA256SUMS
+          fi
+
+      - name: Verify the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          gh release view "$V" --repo "$GITHUB_REPOSITORY" \
+            --json tagName,isDraft,assets > release.json
+          node -e '
+            const record = require("./release.json");
+            const expected = ["main.js", "manifest.json", "styles.css", "SHA256SUMS"];
+            const problems = [];
+            if (record.tagName !== process.env.V) problems.push(`tag ${record.tagName} is not ${process.env.V}`);
+            if (record.isDraft) problems.push("release is still a draft");
+            for (const name of expected) {
+              const asset = record.assets.find((a) => a.name === name);
+              if (!asset) problems.push(`missing asset: ${name}`);
+              else if (!(asset.size > 0)) problems.push(`empty asset: ${name}`);
+            }
+            console.log(JSON.stringify({ tag: record.tagName, draft: record.isDraft, assets: record.assets.map((a) => [a.name, a.size]) }, null, 2));
+            if (problems.length) {
+              console.error("Release verification failed: " + problems.join("; "));
+              process.exit(1);
+            }
+          '
