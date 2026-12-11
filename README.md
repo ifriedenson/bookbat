@@ -132,9 +132,16 @@ updated: 2026-12-08
 - **No in-book search yet.** Search is the next planned slice.
 - **Book JavaScript is never executed**, and `<script>`, `<iframe>`, forms and similar elements are
   dropped. Inline MathML/SVG illustrations are dropped as well; normal images are not.
-- **Not every book's CSS survives.** Styles are scoped inside a shadow root with `html`/`body` rewritten
-  to the reader root and `@import` removed, which covers ordinary trade books but not exotic layouts.
+- **Not every book's CSS survives.** Book styles are scoped to the reader root with `html`/`body`
+  rewritten and `@import` removed, which covers ordinary trade books but not exotic layouts.
 - **One note per book.** Highlights are not exported as individual notes.
+
+## Disclosures
+
+- **Base64.** BookBat uses base64 only to decode images and fonts inside an EPUB file. It uses base64
+  for nothing else. There is no hidden code, no downloaded code and no `eval`.
+- **Vault files.** BookBat scans the vault to find your EPUB files for the library. It reads only EPUB
+  files and the notes it writes.
 
 ## Privacy
 
