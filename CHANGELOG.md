@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.2 — 2026-12-11
+
+Fixes the findings from Obsidian's automated scan of 1.0.1.
+
+- Raised `minAppVersion` to 1.7.2, the version that returns the promise from `Workspace.revealLeaf`.
+- Removed the plugin name from the settings heading.
+- Removed the injected `<style>` element and the shadow root from the reader. The reader rules now live in
+  `styles.css` under `.bookbat-reader-view`; the book's own CSS is adopted as a scoped stylesheet.
+- Used `createDiv`/`createSpan` in place of `createEl("div")`/`createEl("span")` where the scan asked.
+- Removed the `make-fixture` build tool. `tests/fixtures.ts` still builds the sample book for the tests.
+
 ## 1.0.0 — 2026-12-08
 
 First release.

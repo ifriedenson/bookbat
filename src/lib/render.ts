@@ -227,14 +227,12 @@ function appendNode(source: XmlNode, parent: Element, ctx: RenderContext): void 
     if (url === null) {
       const alt = getAttr(source, "alt")?.trim();
       if (alt) {
-        const placeholder = ctx.document.createEl("span");
-        placeholder.className = "bb-missing-image";
-        placeholder.textContent = alt;
+        const placeholder = createSpan({ cls: "bb-missing-image", text: alt });
         parent.appendChild(placeholder);
       }
       return;
     }
-    const image = ctx.document.createEl("img");
+    const image = createEl("img");
     image.className = "bb-image";
     image.setAttribute("src", url);
     const alt = getAttr(source, "alt");
@@ -244,7 +242,7 @@ function appendNode(source: XmlNode, parent: Element, ctx: RenderContext): void 
     return;
   }
 
-  const element = ctx.document.createEl(tag as keyof HTMLElementTagNameMap);
+  const element = createEl(tag as keyof HTMLElementTagNameMap);
   copyAttributes(source, element);
   if (tag === "a") element.classList.add("bb-link");
   if (tag === "blockquote") element.classList.add("bb-quote");
@@ -270,8 +268,7 @@ export function renderChapter(tree: XmlElement, chapterHref: string, ctx: Render
   }
 
   const body = findFirstDescendant(tree, "body") ?? tree;
-  const root = ctx.document.createEl("div");
-  root.className = "bb-chapter";
+  const root = createDiv({ cls: "bb-chapter" });
   root.setAttribute("data-src", chapterHref);
   appendChildren(body, root, ctx);
 

@@ -342,7 +342,7 @@ export default class BookBatPlugin extends Plugin {
   }
 
   async importEpub(): Promise<void> {
-    const input = document.createEl("input");
+    const input = activeDocument.createEl("input");
     input.type = "file";
     input.accept = ".epub,application/epub+zip";
     input.addEventListener("change", () => {
@@ -431,7 +431,7 @@ class BookPickerModal extends SuggestModal<TFile> {
   }
 
   renderSuggestion(file: TFile, element: HTMLElement): void {
-    element.createEl("div", { text: file.basename });
+    element.createDiv({ text: file.basename });
     element.createEl("small", { text: file.path, cls: "bb-suggest-path" });
   }
 

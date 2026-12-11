@@ -24,12 +24,13 @@ interface SelectionDraft {
   quote: string;
 }
 
-interface ShadowParts {
-  style: HTMLStyleElement;
+interface ReaderParts {
   root: HTMLElement;
   scroll: HTMLElement;
   columns: HTMLElement;
   palette: HTMLElement;
+  /** Holds the book's own CSS; a style element in the DOM is not allowed. */
+  bookSheet: CSSStyleSheet | null;
 }
 
 export class ReaderView extends ItemView {
@@ -37,12 +38,12 @@ export class ReaderView extends ItemView {
   bookPath = "";
   private book: EpubBook | null = null;
   private chapterIndex = 0;
-  private parts: ShadowParts | null = null;
+  private parts: ReaderParts | null = null;
   private chapterRoot: HTMLElement | null = null;
   private pendingSelection: SelectionDraft | null = null;
   private resourceCache = new Map<string, string>();
-  private titleEl: HTMLElement | null = null;
-  private metaEl: HTMLElement | null = null;
+  private bookTitleEl: HTMLElement | null = null;
+  private bookMetaEl: HTMLElement | null = null;
   private tocPane: HTMLElement | null = null;
   private highlightsPane: HTMLElement | null = null;
   private statusEl: HTMLElement | null = null;
@@ -86,6 +87,11 @@ export class ReaderView extends ItemView {
 
   async onClose(): Promise<void> {
     await this.saveProgress();
+    const sheet = this.parts?.bookSheet;
+    if (sheet) {
+      const doc = this.contentEl.ownerDocument;
+      doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((item) => item !== sheet);
+    }
   }
 
   private buildShell(): void {
@@ -96,9 +102,9 @@ export class ReaderView extends ItemView {
 
     const toolbar = root.createDiv("bb-toolbar");
     const heading = toolbar.createDiv("bb-heading");
-    this.titleEl = heading.createDiv("bb-title");
-    this.titleEl.setText("BookBat");
-    this.metaEl = heading.createDiv("bb-meta");
+    this.bookTitleEl = heading.createDiv("bb-title");
+    this.bookTitleEl.setText("BookBat");
+    this.bookMetaEl = heading.createDiv("bb-meta");
 
     const actions = toolbar.createDiv("bb-actions");
     this.addIconButton(actions, "library", "Open library", () => void this.plugin.openLibrary());
@@ -116,47 +122,67 @@ export class ReaderView extends ItemView {
     this.highlightsPane = main.createDiv("bb-sidebar bb-highlights is-hidden");
     this.statusEl = stage.createDiv("bb-status");
 
-    const shadow = viewport.attachShadow({ mode: "open" });
-    const style = shadow.ownerDocument.createEl("style");
-    shadow.appendChild(style);
-    const contentRoot = shadow.ownerDocument.createEl("div");
-    contentRoot.className = "bb-root";
+    const contentRoot = viewport.createDiv("bb-root");
     contentRoot.setAttribute("data-layout", this.plugin.settings.layout);
     contentRoot.setAttribute("data-theme", this.plugin.settings.theme);
-    shadow.appendChild(contentRoot);
 
-    const scroll = shadow.ownerDocument.createEl("div");
-    scroll.className = "bb-scroll";
-    contentRoot.appendChild(scroll);
-    const columns = shadow.ownerDocument.createEl("div");
-    columns.className = "bb-columns";
-    scroll.appendChild(columns);
+    const scroll = contentRoot.createDiv("bb-scroll");
+    const columns = scroll.createDiv("bb-columns");
 
-    const palette = shadow.ownerDocument.createEl("div");
-    palette.className = "bb-palette";
-    contentRoot.appendChild(palette);
+    const palette = contentRoot.createDiv("bb-palette");
     HIGHLIGHT_COLOURS.forEach((colour) => {
-      const swatch = shadow.ownerDocument.createEl("button");
-      swatch.className = `bb-swatch bb-swatch--${colour}`;
+      const swatch = palette.createEl("button", { cls: `bb-swatch bb-swatch--${colour}` });
       swatch.setAttribute("type", "button");
       swatch.setAttribute("aria-label", `Highlight in ${colour}`);
       swatch.addEventListener("mousedown", (event) => event.preventDefault());
       swatch.addEventListener("click", () => void this.createHighlight(colour));
-      palette.appendChild(swatch);
     });
 
-    this.parts = { style, root: contentRoot, scroll, columns, palette };
+    this.parts = { root: contentRoot, scroll, columns, palette, bookSheet: this.adoptBookSheet() };
+    this.applyStyleVars();
 
     scroll.addEventListener("scroll", () => this.scheduleProgress());
     scroll.addEventListener("mouseup", () => window.setTimeout(() => this.captureSelection(), 0));
-    shadow.addEventListener("mouseup", () => window.setTimeout(() => this.captureSelection(), 0));
-    shadow.addEventListener("keyup", (event) => {
-      if ((event as KeyboardEvent).shiftKey) window.setTimeout(() => this.captureSelection(), 0);
+    contentRoot.addEventListener("mouseup", () => window.setTimeout(() => this.captureSelection(), 0));
+    contentRoot.addEventListener("keyup", (event) => {
+      if (event.shiftKey) window.setTimeout(() => this.captureSelection(), 0);
     });
     contentRoot.addEventListener("click", (event) => this.onContentClick(event));
     contentRoot.addEventListener("mousedown", () => this.hidePalette());
 
     this.renderHighlightsPane();
+  }
+
+  private adoptBookSheet(): CSSStyleSheet | null {
+    if (typeof CSSStyleSheet === "undefined") return null;
+    try {
+      const doc = this.contentEl.ownerDocument;
+      const sheet = new CSSStyleSheet();
+      doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+      return sheet;
+    } catch {
+      return null;
+    }
+  }
+
+  private applyStyleVars(): void {
+    if (!this.parts) return;
+    const settings = this.plugin.settings;
+    const style = this.parts.root.style;
+    style.setProperty("--bb-fs", `${settings.fontSize}px`);
+    style.setProperty("--bb-lh", String(settings.lineHeight));
+    style.setProperty("--bb-measure", `${settings.measure}ch`);
+    style.setProperty("--bb-cols", String(settings.columns));
+  }
+
+  private setBookCss(css: string): void {
+    const sheet = this.parts?.bookSheet;
+    if (!sheet) return;
+    try {
+      sheet.replaceSync(css);
+    } catch {
+      sheet.replaceSync("");
+    }
   }
 
   private addIconButton(parent: HTMLElement, icon: string, label: string, action: () => void): HTMLElement {
@@ -174,6 +200,7 @@ export class ReaderView extends ItemView {
     this.bookPath = path;
     this.parts?.root.setAttribute("data-layout", this.plugin.settings.layout);
     this.parts?.root.setAttribute("data-theme", this.plugin.settings.theme);
+    this.applyStyleVars();
     let book: EpubBook;
     try {
       book = await this.plugin.loadEpub(path);
@@ -217,37 +244,31 @@ export class ReaderView extends ItemView {
     if (!this.parts) return;
     this.parts.root.setAttribute("data-layout", this.plugin.settings.layout);
     this.parts.root.setAttribute("data-theme", this.plugin.settings.theme);
+    this.applyStyleVars();
     const ratio = this.scrollRatio();
     await this.renderChapter(this.chapterIndex, null, ratio);
   }
 
   private updateHeading(): void {
-    if (!this.book || !this.titleEl || !this.metaEl) return;
+    if (!this.book || !this.bookTitleEl || !this.bookMetaEl) return;
     const record = this.plugin.getRecord(this.bookPath);
-    this.titleEl.setText(record.title || this.book.metadata.title || "BookBat");
+    this.bookTitleEl.setText(record.title || this.book.metadata.title || "BookBat");
     const meta: string[] = [];
     if (record.author) meta.push(record.author);
     if (this.book.chapters.length > 0) {
       meta.push(`Chapter ${this.chapterIndex + 1} of ${this.book.chapters.length}`);
     }
     if (record.progress.percent > 0) meta.push(`${Math.round(record.progress.percent)}% read`);
-    this.metaEl.setText(meta.join(" · "));
+    this.bookMetaEl.setText(meta.join(" · "));
   }
 
   private showMessage(title: string, body: string): void {
     if (!this.parts) return;
-    const doc = this.parts.columns.ownerDocument;
     this.parts.columns.replaceChildren();
-    const wrapper = doc.createEl("div");
-    wrapper.className = "bb-message";
-    const heading = doc.createEl("h2");
-    heading.textContent = title;
-    const text = doc.createEl("p");
-    text.textContent = body;
-    wrapper.appendChild(heading);
-    wrapper.appendChild(text);
-    this.parts.columns.appendChild(wrapper);
-    this.parts.style.textContent = this.readerCss();
+    this.setBookCss("");
+    const wrapper = this.parts.columns.createDiv("bb-message");
+    wrapper.createEl("h2", { text: title });
+    wrapper.createEl("p", { text: body });
   }
 
   private async renderChapter(
@@ -275,7 +296,7 @@ export class ReaderView extends ItemView {
     });
     this.chapterRoot = rendered.root;
     this.parts.columns.replaceChildren(rendered.root);
-    this.parts.style.textContent = this.composeCss(rendered.stylesheetHrefs, chapter.href);
+    this.setBookCss(this.composeCss(rendered.stylesheetHrefs, chapter.href));
     this.hidePalette();
     this.statusEl?.setText("");
     this.applyChapterHighlights();
@@ -324,114 +345,7 @@ export class ReaderView extends ItemView {
       const scoped = scopeCss(text, ".bb-root");
       parts.push(rewriteCssUrls(scoped, (target) => this.resourceUrl(resolved, target)));
     }
-    parts.push(this.readerCss());
     return parts.join("\n\n");
-  }
-
-  private readerCss(): string {
-    const settings = this.plugin.settings;
-    return `
-:host { display: block; height: 100%; }
-.bb-root {
-  --bb-fs: ${settings.fontSize}px;
-  --bb-lh: ${settings.lineHeight};
-  --bb-measure: ${settings.measure}ch;
-  --bb-cols: ${settings.columns};
-  position: relative;
-  height: 100%;
-  overflow: hidden;
-  font-family: var(--font-text, Georgia, "Iowan Old Style", serif);
-  font-size: var(--bb-fs);
-  line-height: var(--bb-lh);
-  background: var(--bb-bg);
-  color: var(--bb-fg);
-}
-.bb-root[data-theme="vault"] {
-  --bb-bg: var(--background-primary);
-  --bb-fg: var(--text-normal);
-  --bb-muted: var(--text-muted);
-  --bb-link: var(--text-accent);
-  --bb-surface: var(--background-secondary);
-  --bb-border: var(--background-modifier-border);
-  --bb-accent: var(--interactive-accent);
-}
-.bb-root[data-theme="light"] {
-  --bb-bg: #fbfaf7; --bb-fg: #1c1c1e; --bb-muted: #6b6b70; --bb-link: #1f5c99;
-  --bb-surface: #ffffff; --bb-border: #dedbd3; --bb-accent: #b07d1a;
-}
-.bb-root[data-theme="sepia"] {
-  --bb-bg: #f4ecd8; --bb-fg: #4a3b2c; --bb-muted: #8a7660; --bb-link: #8c4b1f;
-  --bb-surface: #efe4cb; --bb-border: #d9cbb0; --bb-accent: #a25d24;
-}
-.bb-root[data-theme="dark"] {
-  --bb-bg: #17191d; --bb-fg: #e4e4e7; --bb-muted: #9a9aa2; --bb-link: #7aa7e0;
-  --bb-surface: #23262c; --bb-border: #343841; --bb-accent: #d5a63a;
-}
-.bb-scroll { position: absolute; inset: 0; }
-.bb-root[data-layout="paged"] .bb-scroll { overflow-x: auto; overflow-y: hidden; }
-.bb-root[data-layout="scroll"] .bb-scroll { overflow-y: auto; overflow-x: hidden; }
-.bb-root[data-layout="paged"] .bb-columns {
-  height: 100%;
-  box-sizing: border-box;
-  column-count: var(--bb-cols);
-  column-gap: 56px;
-  column-fill: auto;
-  padding: 28px 24px 40px;
-}
-.bb-root[data-layout="scroll"] .bb-columns {
-  box-sizing: border-box;
-  padding: 32px 24px 96px;
-}
-.bb-columns { scrollbar-width: none; }
-.bb-columns::-webkit-scrollbar { display: none; }
-.bb-scroll::-webkit-scrollbar { height: 0; width: 0; }
-.bb-chapter { overflow-wrap: break-word; }
-.bb-root[data-layout="scroll"] .bb-chapter { max-width: var(--bb-measure); margin: 0 auto; }
-.bb-chapter p { margin: 0 0 0.9em; }
-.bb-chapter h1, .bb-chapter h2, .bb-chapter h3 { line-height: 1.25; margin: 1.4em 0 0.6em; }
-.bb-chapter img, .bb-chapter svg { max-width: 100%; height: auto; }
-.bb-chapter img.bb-image { display: block; margin: 1em auto; }
-.bb-chapter blockquote { margin: 1em 1.4em; font-style: italic; color: var(--bb-muted); }
-.bb-chapter table { border-collapse: collapse; margin: 1em 0; }
-.bb-chapter td, .bb-chapter th { border: 1px solid var(--bb-border); padding: 0.3em 0.6em; }
-.bb-chapter a, .bb-chapter .bb-link { color: var(--bb-link); text-decoration: underline; cursor: pointer; }
-.bb-chapter hr { border: none; border-top: 1px solid var(--bb-border); margin: 1.6em 0; }
-.bb-chapter pre { overflow-x: auto; padding: 0.6em; background: var(--bb-surface); }
-.bb-missing-image { color: var(--bb-muted); font-style: italic; }
-mark.bb-hl { color: inherit; background: rgba(255, 214, 64, 0.38); border-radius: 2px; padding: 0 1px; }
-mark.bb-hl--yellow { background: rgba(255, 214, 64, 0.42); }
-mark.bb-hl--green { background: rgba(96, 200, 120, 0.38); }
-mark.bb-hl--blue { background: rgba(96, 160, 235, 0.38); }
-mark.bb-hl--pink { background: rgba(240, 130, 190, 0.38); }
-mark.bb-hl--orange { background: rgba(245, 155, 70, 0.42); }
-mark.bb-hl--active { outline: 2px solid var(--bb-accent); outline-offset: 1px; }
-.bb-palette {
-  display: none;
-  position: absolute;
-  left: var(--bb-palette-x, 0px);
-  top: var(--bb-palette-y, 0px);
-  gap: 6px;
-  padding: 6px;
-  border-radius: 8px;
-  background: var(--bb-surface);
-  border: 1px solid var(--bb-border);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
-  z-index: 20;
-}
-.bb-palette.is-visible { display: flex; }
-.bb-swatch {
-  width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.18);
-  padding: 0; cursor: pointer; box-shadow: none;
-}
-.bb-swatch--yellow { background: #ffd640; }
-.bb-swatch--green { background: #60c878; }
-.bb-swatch--blue { background: #60a0eb; }
-.bb-swatch--pink { background: #f082be; }
-.bb-swatch--orange { background: #f59b46; }
-.bb-message { max-width: 34em; margin: 12vh auto; padding: 0 24px; color: var(--bb-fg); }
-.bb-message h2 { margin-bottom: 0.5em; }
-.bb-message p { color: var(--bb-muted); line-height: 1.6; }
-`;
   }
 
   private resourceUrl(baseHref: string, href: string): string | null {
@@ -488,8 +402,7 @@ mark.bb-hl--active { outline: 2px solid var(--bb-accent); outline-offset: 1px; }
   }
 
   private shadowSelection(): Selection | null {
-    // Chromium keeps a range made inside a shadow tree on the document's
-    // selection; `ShadowRoot.getSelection()` reports no ranges for it.
+    // Read the selection from the document that owns the reader content.
     return this.contentEl.ownerDocument.getSelection();
   }
 

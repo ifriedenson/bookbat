@@ -2,7 +2,7 @@
  * Minimal Chrome DevTools Protocol client used by the BookBat verification run.
  * Node 24 ships a global WebSocket, so this needs no dependencies.
  */
-export async function connect(port = 9222) {
+export async function connect(port = 9222, onEvent = () => {}) {
   const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   const page =
     list.find((target) => target.type === "page" && target.url.includes("/index.html")) ??
@@ -19,7 +19,9 @@ export async function connect(port = 9222) {
       pending.delete(message.id);
       if (message.error) reject(new Error(`${message.error.message} (${message.error.code})`));
       else resolve(message.result);
+      return;
     }
+    if (message.method) onEvent(message);
   };
   await new Promise((resolve, reject) => {
     socket.onopen = resolve;

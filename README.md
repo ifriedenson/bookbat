@@ -154,7 +154,6 @@ npm install
 npm run build        # bundles src/main.ts -> main.js with esbuild
 npm test             # node --test over tests/*.test.ts
 npm run typecheck    # tsc --noEmit
-npm run fixture      # regenerate tests/fixtures/bookbat-sample.epub
 ```
 
 Source is TypeScript, bundled with esbuild; the only runtime dependency is

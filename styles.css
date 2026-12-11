@@ -413,3 +413,178 @@
   color: var(--text-faint);
   font-size: 0.78em;
 }
+
+/* Reader pane. These rules used to be injected into the view; they live here
+   so Obsidian loads them and the plugin never attaches a <style> element. */
+
+.bookbat-reader-view .bb-root {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-text, Georgia, "Iowan Old Style", serif);
+  font-size: var(--bb-fs, 18px);
+  line-height: var(--bb-lh, 1.6);
+  background: var(--bb-bg);
+  color: var(--bb-fg);
+}
+
+.bookbat-reader-view .bb-root[data-theme="vault"] {
+  --bb-bg: var(--background-primary);
+  --bb-fg: var(--text-normal);
+  --bb-muted: var(--text-muted);
+  --bb-link: var(--text-accent);
+  --bb-surface: var(--background-secondary);
+  --bb-border: var(--background-modifier-border);
+  --bb-accent: var(--interactive-accent);
+}
+
+.bookbat-reader-view .bb-root[data-theme="light"] {
+  --bb-bg: #fbfaf7; --bb-fg: #1c1c1e; --bb-muted: #6b6b70; --bb-link: #1f5c99;
+  --bb-surface: #ffffff; --bb-border: #dedbd3; --bb-accent: #b07d1a;
+}
+
+.bookbat-reader-view .bb-root[data-theme="sepia"] {
+  --bb-bg: #f4ecd8; --bb-fg: #4a3b2c; --bb-muted: #8a7660; --bb-link: #8c4b1f;
+  --bb-surface: #efe4cb; --bb-border: #d9cbb0; --bb-accent: #a25d24;
+}
+
+.bookbat-reader-view .bb-root[data-theme="dark"] {
+  --bb-bg: #17191d; --bb-fg: #e4e4e7; --bb-muted: #9a9aa2; --bb-link: #7aa7e0;
+  --bb-surface: #23262c; --bb-border: #343841; --bb-accent: #d5a63a;
+}
+
+.bookbat-reader-view .bb-scroll { position: absolute; inset: 0; }
+.bookbat-reader-view .bb-root[data-layout="paged"] .bb-scroll { overflow-x: auto; overflow-y: hidden; }
+.bookbat-reader-view .bb-root[data-layout="scroll"] .bb-scroll { overflow-y: auto; overflow-x: hidden; }
+
+.bookbat-reader-view .bb-root[data-layout="paged"] .bb-columns {
+  height: 100%;
+  box-sizing: border-box;
+  column-count: var(--bb-cols, 1);
+  column-gap: 56px;
+  column-fill: auto;
+  padding: 28px 24px 40px;
+}
+
+.bookbat-reader-view .bb-root[data-layout="scroll"] .bb-columns {
+  box-sizing: border-box;
+  padding: 32px 24px 96px;
+}
+
+.bookbat-reader-view .bb-columns { scrollbar-width: none; }
+.bookbat-reader-view .bb-columns::-webkit-scrollbar { display: none; }
+.bookbat-reader-view .bb-scroll::-webkit-scrollbar { height: 0; width: 0; }
+.bookbat-reader-view .bb-chapter { overflow-wrap: break-word; }
+.bookbat-reader-view .bb-root[data-layout="scroll"] .bb-chapter { max-width: var(--bb-measure, 70ch); margin: 0 auto; }
+.bookbat-reader-view .bb-chapter p { margin: 0 0 0.9em; }
+.bookbat-reader-view .bb-chapter h1,
+.bookbat-reader-view .bb-chapter h2,
+.bookbat-reader-view .bb-chapter h3 { line-height: 1.25; margin: 1.4em 0 0.6em; }
+.bookbat-reader-view .bb-chapter img,
+.bookbat-reader-view .bb-chapter svg { max-width: 100%; height: auto; }
+.bookbat-reader-view .bb-chapter img.bb-image { display: block; margin: 1em auto; }
+.bookbat-reader-view .bb-chapter blockquote { margin: 1em 1.4em; font-style: italic; color: var(--bb-muted); }
+.bookbat-reader-view .bb-chapter table { border-collapse: collapse; margin: 1em 0; }
+.bookbat-reader-view .bb-chapter td,
+.bookbat-reader-view .bb-chapter th { border: 1px solid var(--bb-border); padding: 0.3em 0.6em; }
+.bookbat-reader-view .bb-chapter a,
+.bookbat-reader-view .bb-chapter .bb-link { color: var(--bb-link); text-decoration: underline; cursor: pointer; }
+.bookbat-reader-view .bb-chapter hr { border: none; border-top: 1px solid var(--bb-border); margin: 1.6em 0; }
+.bookbat-reader-view .bb-chapter pre { overflow-x: auto; padding: 0.6em; background: var(--bb-surface); }
+.bookbat-reader-view .bb-missing-image { color: var(--bb-muted); font-style: italic; }
+
+.bookbat-reader-view mark.bb-hl { color: inherit; background: rgba(255, 214, 64, 0.38); border-radius: 2px; padding: 0 1px; }
+.bookbat-reader-view mark.bb-hl--yellow { background: rgba(255, 214, 64, 0.42); }
+.bookbat-reader-view mark.bb-hl--green { background: rgba(96, 200, 120, 0.38); }
+.bookbat-reader-view mark.bb-hl--blue { background: rgba(96, 160, 235, 0.38); }
+.bookbat-reader-view mark.bb-hl--pink { background: rgba(240, 130, 190, 0.38); }
+.bookbat-reader-view mark.bb-hl--orange { background: rgba(245, 155, 70, 0.42); }
+.bookbat-reader-view mark.bb-hl--active { outline: 2px solid var(--bb-accent); outline-offset: 1px; }
+
+.bookbat-reader-view .bb-palette {
+  display: none;
+  position: absolute;
+  left: var(--bb-palette-x, 0px);
+  top: var(--bb-palette-y, 0px);
+  gap: 6px;
+  padding: 6px;
+  border-radius: 8px;
+  background: var(--bb-surface);
+  border: 1px solid var(--bb-border);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  z-index: 20;
+}
+
+.bookbat-reader-view .bb-palette.is-visible { display: flex; }
+
+.bookbat-reader-view .bb-swatch {
+  width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.18);
+  padding: 0; cursor: pointer; box-shadow: none;
+}
+
+.bookbat-reader-view .bb-swatch--yellow { background: #ffd640; }
+.bookbat-reader-view .bb-swatch--green { background: #60c878; }
+.bookbat-reader-view .bb-swatch--blue { background: #60a0eb; }
+.bookbat-reader-view .bb-swatch--pink { background: #f082be; }
+.bookbat-reader-view .bb-swatch--orange { background: #f59b46; }
+
+.bookbat-reader-view .bb-message { max-width: 34em; margin: 12vh auto; padding: 0 24px; color: var(--bb-fg); }
+.bookbat-reader-view .bb-message h2 { margin-bottom: 0.5em; }
+.bookbat-reader-view .bb-message p { color: var(--bb-muted); line-height: 1.6; }
+
+/* Phone layout: the panes become full-width drawers so the reading column is
+   never squeezed into a strip, and the floating navigation bar gets room. */
+
+@media (max-width: 480px) {
+  .bookbat-library {
+    padding: 14px 14px 120px;
+  }
+
+  .bb-library-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .bb-library-header h2 {
+    font-size: 1.3em;
+  }
+
+  .bb-library-actions {
+    justify-content: flex-end;
+  }
+
+  .bb-library-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 12px;
+  }
+
+  .bookbat-reader-view .bb-toolbar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .bookbat-reader-view .bb-heading {
+    flex: 1 1 100%;
+  }
+
+  .bookbat-reader-view .bb-actions {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+  }
+
+  .bookbat-reader-view .bb-sidebar {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    width: 100%;
+    flex-basis: auto;
+    border: none;
+    background: var(--background-primary);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  }
+
+  .bookbat-reader-view .bb-sidebar.is-hidden {
+    display: none;
+  }
+}

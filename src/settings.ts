@@ -26,7 +26,7 @@ export class BookBatSettingTab extends PluginSettingTab {
     return [
       {
         type: "group",
-        heading: "BookBat",
+        heading: "Reading",
         items: [
           {
             name: "Font size",
@@ -146,7 +146,7 @@ export class BookBatSettingTab extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
-    new Setting(containerEl).setName("BookBat").setHeading();
+    new Setting(containerEl).setName("Reading").setHeading();
 
     new Setting(containerEl)
       .setName("Font size")

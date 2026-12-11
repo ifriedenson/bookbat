@@ -160,13 +160,12 @@ export interface HighlightSpan {
  * nodes, `root.textContent` is unchanged, so ranges stay valid across calls.
  */
 export function applyHighlights(root: Node, spans: HighlightSpan[]): void {
-  const doc = root.ownerDocument ?? document;
   for (const span of [...spans].sort((a, b) => a.start - b.start)) {
-    wrapRange(root, span, doc);
+    wrapRange(root, span);
   }
 }
 
-function wrapRange(root: Node, span: HighlightSpan, doc: Document): void {
+function wrapRange(root: Node, span: HighlightSpan): void {
   const total = textLength(root);
   const start = Math.max(0, Math.min(span.start, total));
   const end = Math.max(start, Math.min(span.end, total));
@@ -194,7 +193,7 @@ function wrapRange(root: Node, span: HighlightSpan, doc: Document): void {
       existing.dataset.hl = span.id;
       continue;
     }
-    const mark = doc.createEl("mark");
+    const mark = createEl("mark");
     mark.className = `bb-hl bb-hl--${span.colour}`;
     mark.dataset.hl = span.id;
     parent.insertBefore(mark, slot.node);
