@@ -43,7 +43,7 @@ BookBat is not in the community plugin browser yet. To install it manually:
 
 To build from source instead, see [Development](#development).
 
-Requires Obsidian 1.5.0 or newer, on desktop or mobile.
+Requires Obsidian 1.7.2 or newer, on desktop or mobile.
 
 ## Commands
 
@@ -192,6 +192,11 @@ over the Chrome DevTools Protocol. It opens the sample EPUB, reads a chapter, hi
 edits the note, exports, checks the Markdown on disk, clicks its back-link, confirms the reader lands on
 the highlight, and checks that the EPUB's SHA-256 is unchanged. Screenshots are in `docs/screenshots/`.
 
+The 1.0.2 run is the current visual pass: `tools/verify/run-visual.mjs` drives a desktop pass (1280x800,
+`isMobile=false`) and a phone pass (390x844, `isMobile=true` after `app.emulateMobile(true)`), walking
+the library, reader, contents, highlighter, note export, back-link, settings and the book picker. It
+fails if the page logs a console error. The 19 PNGs are in `docs/screenshots/1.0.2/visual/`.
+
 A second run opened a full-length real book — Project Gutenberg's *Pride and Prejudice*, EPUB 3,
 63 contents entries and 17 spine documents — followed its contents entry for Chapter I, and rendered the
 chapter (30,823 characters). See `docs/real-book.md` and `docs/screenshots/06-real-book.png`.
@@ -202,7 +207,7 @@ To reproduce on a Linux box without root or X libraries (as this VM was):
 tools/verify/fetch-linux-libs.sh /tmp/bookbat/sysroot       # GTK/NSS/X11/Xvfb into a private prefix
 # put Obsidian's .deb contents at /tmp/bookbat/obsidian (dpkg-deb -x obsidian_*.deb ...)
 tools/verify/start-obsidian.sh                              # Xvfb + Obsidian, scratch vault, CDP on :9222
-node tools/verify/run-cdp.mjs                               # the run in docs/cdp-transcript.md
+node tools/verify/run-visual.mjs                            # 1.0.2 desktop and phone visual pass
 ```
 
 `start-obsidian.sh` uses a user and mount namespace to expose `xkbcomp` to Xvfb without root; nothing
